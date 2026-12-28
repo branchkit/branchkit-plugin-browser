@@ -753,10 +753,9 @@ func (h *Host) handleCommandOverrideResetPost(_ *http.Request, req *wire.Overrid
 		branchkit.Logf(pluginID, "commands/override: reset failed: %v", err)
 		return wire.Ack{}, badRequest(err.Error())
 	}
-	// A phrase the person changed in Settings is theirs, not this plugin's
-	// to put back.
 	if !reset.Removed {
-		return wire.Ack{}, badRequest("this phrase was changed in BranchKit's Settings; reset it there")
+		all, err := h.plugin.CommandsListOverrides()
+		return ackUnlessKept(all, err, pluginID+"."+req.Action, extensionPatternToPlatform(req.DefaultPattern), "")
 	}
 	return ack()
 }
@@ -774,6 +773,22 @@ func (h *Host) handleCommandOverridesGet(_ *http.Request, _ *wire.Empty) (wire.O
 		return wire.OverridesResponse{}, statusError(http.StatusBadGateway, err.Error())
 	}
 	return wire.OverridesResponse{Overrides: phraseEditViews(all, prefix)}, nil
+}
+
+// ackUnlessKept answers a removal that removed nothing: ok when there is no
+// such edit (it may have been removed already), an error when one is still
+// stored. The platform keeps an edit this plugin did not make, which is the
+// person's. newPattern "" matches any phrase (an override has one).
+func ackUnlessKept(all []branchkit.CommandOverride, err error, action, defaultPattern, newPattern string) (wire.Ack, error) {
+	if err != nil {
+		return wire.Ack{}, statusError(http.StatusBadGateway, err.Error())
+	}
+	for _, o := range all {
+		if o.Action == action && o.DefaultPattern == defaultPattern && (newPattern == "" || o.NewPattern == newPattern) {
+			return wire.Ack{}, badRequest("this phrase was not set from the browser, so it was kept")
+		}
+	}
+	return ack()
 }
 
 // phraseEditView is the extension-facing shape for a stored override or alias:
@@ -822,13 +837,18 @@ func (h *Host) handleCommandAliasRemovePost(_ *http.Request, req *wire.PhraseEdi
 		return wire.Ack{}, badRequest("missing action, default_pattern, or new_pattern")
 	}
 	pluginID := h.state.PluginID
-	if _, err := h.plugin.CommandsRemoveAlias(branchkit.CommandsRemoveAliasRequest{
+	gone, err := h.plugin.CommandsRemoveAlias(branchkit.CommandsRemoveAliasRequest{
 		Action:         pluginID + "." + req.Action,
 		DefaultPattern: extensionPatternToPlatform(req.DefaultPattern),
 		NewPattern:     extensionPatternToPlatform(req.NewPattern),
-	}); err != nil {
+	})
+	if err != nil {
 		branchkit.Logf(pluginID, "commands/alias: remove failed: %v", err)
 		return wire.Ack{}, badRequest(err.Error())
+	}
+	if !gone.Removed {
+		all, err := h.plugin.CommandsListAliases()
+		return ackUnlessKept(all, err, pluginID+"."+req.Action, extensionPatternToPlatform(req.DefaultPattern), extensionPatternToPlatform(req.NewPattern))
 	}
 	return ack()
 }
