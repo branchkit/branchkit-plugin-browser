@@ -745,7 +745,7 @@ func (h *Host) handleCommandOverrideResetPost(_ *http.Request, req *wire.Overrid
 		return wire.Ack{}, badRequest("missing action or default_pattern")
 	}
 	pluginID := h.state.PluginID
-	reset, err := h.plugin.CommandsResetOverride(branchkit.CommandsResetOverrideRequest{
+	_, err := h.plugin.CommandsResetOverride(branchkit.CommandsResetOverrideRequest{
 		Action:         pluginID + "." + req.Action,
 		DefaultPattern: extensionPatternToPlatform(req.DefaultPattern),
 	})
@@ -753,11 +753,8 @@ func (h *Host) handleCommandOverrideResetPost(_ *http.Request, req *wire.Overrid
 		branchkit.Logf(pluginID, "commands/override: reset failed: %v", err)
 		return wire.Ack{}, badRequest(err.Error())
 	}
-	if !reset.Removed {
-		all, err := h.plugin.CommandsListOverrides()
-		return ackUnlessKept(all, err, pluginID+"."+req.Action, extensionPatternToPlatform(req.DefaultPattern), "")
-	}
-	return ack()
+	all, err := h.plugin.CommandsListOverrides()
+	return ackUnlessKept(all, err, pluginID+"."+req.Action, extensionPatternToPlatform(req.DefaultPattern), "")
 }
 
 // handleCommandOverridesGet returns this plugin's current phrase overrides so
@@ -775,9 +772,8 @@ func (h *Host) handleCommandOverridesGet(_ *http.Request, _ *wire.Empty) (wire.O
 	return wire.OverridesResponse{Overrides: phraseEditViews(all, prefix)}, nil
 }
 
-// ackUnlessKept answers a removal that removed nothing: ok when there is no
-// such edit (it may have been removed already), an error when one is still
-// stored. The platform keeps an edit this plugin did not make, which is the
+// ackUnlessKept answers a removal by what is stored after it: ok when there
+// is no such edit left, an error when there is. The platform keeps an edit this plugin did not make, which is the
 // person's. newPattern "" matches any phrase (an override has one).
 func ackUnlessKept(all []branchkit.CommandOverride, err error, action, defaultPattern, newPattern string) (wire.Ack, error) {
 	if err != nil {
@@ -837,7 +833,7 @@ func (h *Host) handleCommandAliasRemovePost(_ *http.Request, req *wire.PhraseEdi
 		return wire.Ack{}, badRequest("missing action, default_pattern, or new_pattern")
 	}
 	pluginID := h.state.PluginID
-	gone, err := h.plugin.CommandsRemoveAlias(branchkit.CommandsRemoveAliasRequest{
+	_, err := h.plugin.CommandsRemoveAlias(branchkit.CommandsRemoveAliasRequest{
 		Action:         pluginID + "." + req.Action,
 		DefaultPattern: extensionPatternToPlatform(req.DefaultPattern),
 		NewPattern:     extensionPatternToPlatform(req.NewPattern),
@@ -846,11 +842,8 @@ func (h *Host) handleCommandAliasRemovePost(_ *http.Request, req *wire.PhraseEdi
 		branchkit.Logf(pluginID, "commands/alias: remove failed: %v", err)
 		return wire.Ack{}, badRequest(err.Error())
 	}
-	if !gone.Removed {
-		all, err := h.plugin.CommandsListAliases()
-		return ackUnlessKept(all, err, pluginID+"."+req.Action, extensionPatternToPlatform(req.DefaultPattern), extensionPatternToPlatform(req.NewPattern))
-	}
-	return ack()
+	all, err := h.plugin.CommandsListAliases()
+	return ackUnlessKept(all, err, pluginID+"."+req.Action, extensionPatternToPlatform(req.DefaultPattern), extensionPatternToPlatform(req.NewPattern))
 }
 
 // handleCommandAliasesGet returns this plugin's added spoken forms so the
