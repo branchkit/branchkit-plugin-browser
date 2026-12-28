@@ -745,12 +745,18 @@ func (h *Host) handleCommandOverrideResetPost(_ *http.Request, req *wire.Overrid
 		return wire.Ack{}, badRequest("missing action or default_pattern")
 	}
 	pluginID := h.state.PluginID
-	if _, err := h.plugin.CommandsResetOverride(branchkit.CommandsResetOverrideRequest{
+	reset, err := h.plugin.CommandsResetOverride(branchkit.CommandsResetOverrideRequest{
 		Action:         pluginID + "." + req.Action,
 		DefaultPattern: extensionPatternToPlatform(req.DefaultPattern),
-	}); err != nil {
+	})
+	if err != nil {
 		branchkit.Logf(pluginID, "commands/override: reset failed: %v", err)
 		return wire.Ack{}, badRequest(err.Error())
+	}
+	// A phrase the person changed in Settings is theirs, not this plugin's
+	// to put back.
+	if !reset.Removed {
+		return wire.Ack{}, badRequest("this phrase was changed in BranchKit's Settings; reset it there")
 	}
 	return ack()
 }
