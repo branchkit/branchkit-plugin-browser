@@ -82,6 +82,7 @@ func TestCorsMiddlewarePreflight(t *testing.T) {
 
 	// OPTIONS preflight short-circuits with 204 and never reaches next.
 	req := httptest.NewRequest(http.MethodOptions, "/x", nil)
+	req.Header.Set("Origin", "chrome-extension://abc")
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusNoContent {
@@ -90,7 +91,7 @@ func TestCorsMiddlewarePreflight(t *testing.T) {
 	if nextCalled {
 		t.Error("preflight must not call the next handler")
 	}
-	if rec.Header().Get("Access-Control-Allow-Origin") != "*" {
+	if rec.Header().Get("Access-Control-Allow-Origin") != "chrome-extension://abc" {
 		t.Error("preflight must set the CORS allow-origin header")
 	}
 }
@@ -103,12 +104,13 @@ func TestCorsMiddlewarePassesThrough(t *testing.T) {
 	}))
 
 	req := httptest.NewRequest(http.MethodPost, "/x", strings.NewReader("{}"))
+	req.Header.Set("Origin", "chrome-extension://abc")
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if !nextCalled {
 		t.Error("non-preflight request must reach the next handler")
 	}
-	if rec.Header().Get("Access-Control-Allow-Origin") != "*" {
+	if rec.Header().Get("Access-Control-Allow-Origin") != "chrome-extension://abc" {
 		t.Error("CORS allow-origin header must be set on real requests too")
 	}
 }

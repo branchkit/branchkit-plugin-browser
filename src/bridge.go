@@ -246,13 +246,45 @@ func requestLimits(next http.Handler) http.Handler {
 	})
 }
 
-// corsMiddleware answers cross-origin preflights for the extension's routes.
+// extensionOriginSchemes are the origins a browser gives an extension's own
+// pages and workers. A web page cannot have one.
+var extensionOriginSchemes = []string{"chrome-extension://", "moz-extension://", "safari-web-extension://"}
+
+func isExtensionOrigin(origin string) bool {
+	for _, scheme := range extensionOriginSchemes {
+		if strings.HasPrefix(origin, scheme) {
+			return true
+		}
+	}
+	return false
+}
+
+func isWebOrigin(origin string) bool {
+	return strings.HasPrefix(origin, "http://") || strings.HasPrefix(origin, "https://")
+}
+
+// corsMiddleware lets an extension, and nothing else in a browser, read this
+// listener's answers. It used to send Access-Control-Allow-Origin: * on every
+// route, so any page could scan the loopback ports, read the 401 and learn
+// that this person runs BranchKit, an assistive tool.
+//
+// A web page's request is refused before any route runs, with no CORS headers.
+// An opaque origin ("null") gets none either, but is not refused: a sandboxed
+// frame cannot read the answer without them, and a browser may send "null"
+// for an extension's own request, which its host permission lets it read.
+//
 // /health gets no CORS headers at all: nothing but a local, token-holding
 // caller has any business reading it.
 func corsMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/health" {
-			w.Header().Set("Access-Control-Allow-Origin", "*")
+		origin := r.Header.Get("Origin")
+		if isWebOrigin(origin) {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		w.Header().Add("Vary", "Origin")
+		if r.URL.Path != "/health" && isExtensionOrigin(origin) {
+			w.Header().Set("Access-Control-Allow-Origin", origin)
 			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
 			// PUT is not a CORS-safelisted method: a preflight that does not
 			// name it refuses PUT /session for any caller that is subject to

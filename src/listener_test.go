@@ -55,10 +55,54 @@ func TestHealthRequiresTheTokenAndSendsNoCORS(t *testing.T) {
 		t.Errorf("/health sent Access-Control-Allow-Origin %q", got)
 	}
 
-	// The extension's own routes keep their CORS headers.
-	w = serve(handler, http.MethodOptions, "/grammar/frame", "127.0.0.1:5000", "", nil)
-	if w.Header().Get("Access-Control-Allow-Origin") != "*" {
-		t.Error("the extension routes' preflight lost its CORS headers")
+}
+
+func serveFrom(handler http.Handler, method, path, origin string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(method, path, nil)
+	req.Host = "127.0.0.1:5000"
+	req.Header.Set("Origin", origin)
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+	return w
+}
+
+// A page that could read any answer, a refusal included, would learn that
+// BranchKit runs here.
+func TestNoRouteAnswersAWebPage(t *testing.T) {
+	handler := listenerHandler(t)
+	for _, path := range []string{"/events/ticket", "/events", "/grammar/frame", "/health", "/no-such-route"} {
+		for _, method := range []string{http.MethodOptions, http.MethodGet, http.MethodPost} {
+			for _, origin := range []string{"https://example.com", "http://127.0.0.1:3000"} {
+				w := serveFrom(handler, method, path, origin)
+				if w.Code != http.StatusForbidden {
+					t.Errorf("%s %s from %s = %d, want 403", method, path, origin, w.Code)
+				}
+				if got := w.Header().Get("Access-Control-Allow-Origin"); got != "" {
+					t.Errorf("%s %s let %s read the answer (%q)", method, path, origin, got)
+				}
+			}
+			if got := serveFrom(handler, method, path, "null").Header().Get("Access-Control-Allow-Origin"); got != "" {
+				t.Errorf("%s %s let an opaque origin read the answer (%q)", method, path, got)
+			}
+		}
+	}
+}
+
+func TestAnExtensionReadsItsRoutes(t *testing.T) {
+	handler := listenerHandler(t)
+	for _, origin := range []string{"chrome-extension://abc", "moz-extension://abc", "safari-web-extension://abc"} {
+		for _, path := range []string{"/events/ticket", "/events", "/grammar/frame"} {
+			w := serveFrom(handler, http.MethodOptions, path, origin)
+			if w.Code != http.StatusNoContent {
+				t.Errorf("preflight %s from %s = %d, want 204", path, origin, w.Code)
+			}
+			if got := w.Header().Get("Access-Control-Allow-Origin"); got != origin {
+				t.Errorf("preflight %s from %s allowed %q", path, origin, got)
+			}
+			if got := w.Header().Get("Vary"); got != "Origin" {
+				t.Errorf("preflight %s from %s: Vary %q", path, origin, got)
+			}
+		}
 	}
 }
 
